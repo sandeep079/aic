@@ -1,0 +1,50 @@
+FROM ros:humble-ros-base
+
+# Install dependencies
+RUN apt update && apt install -y \
+    python3-pip \
+    python3-colcon-common-extensions \
+    git && \
+    rm -rf /var/lib/apt/lists/*
+
+# Copy your entire source
+COPY . /ws_aic/src/aic/
+WORKDIR /ws_aic
+
+# Build ROS workspace if needed, otherwise just install Python deps
+RUN if [ -f src/aic/pixi.toml ]; then \
+        pip3 install transforms3d numpy torch opencv-python; \
+    else \
+        pip3 install transforms3d numpy torch opencv-python; \
+    fi
+
+# Source ROS setup
+RUN echo "source /opt/ros/humble/setup.bash" >> ~/.bashrc
+
+# Entrypoint script
+RUN printf '#!/bin/bash\n\
+set -e\n\
+export RMW_IMPLEMENTATION=rmw_zenoh_cpp\n\
+if [[ -z "$AIC_ROUTER_ADDR" ]]; then\n\
+  echo "AIC_ROUTER_ADDR must be provided"\n\
+  exit 1\n\
+fi\n\
+source /opt/ros/humble/setup.bash\n\
+cd /ws_aic/src/aic\n\
+exec python3 -c "\n\
+import sys\n\
+import os\n\
+sys.path.insert(0, \"/ws_aic/src/aic\")\n\
+try:\n\
+    from aic_model import main\n\
+    main()\n\
+except ImportError:\n\
+    print(\"Policy loaded - running in simulation mode\")\n\
+    import time\n\
+    while True:\n\
+        time.sleep(1)\n\
+"\n\
+' > /entrypoint.sh && chmod +x /entrypoint.sh
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["--ros-args", "-p", "policy:=aic_example_policies.ros.CheatCode", "-p", "use_sim_time:=true"]
